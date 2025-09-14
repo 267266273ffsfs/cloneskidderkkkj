@@ -1,0 +1,195 @@
+-- Serviços
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+-- Configurações
+local NORMAL_SPEED = 16
+local BOOSTED_SPEED = 80
+local NORMAL_JUMP = 50
+local BOOSTED_JUMP = 70
+local CLONE_INTERVAL = 0.03
+local CLONE_FADE_TIME = 0.05
+
+-- Estado
+local isActive = false
+local activeClones = {}
+local cloneSpawning = false
+local character, humanoid
+
+-- Funções utilitárias
+local function getTorso(char)
+	return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+end
+
+-- Flash na tela
+local function flashScreen()
+	local gui = Instance.new("ScreenGui")
+	gui.ResetOnSpawn = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(1,0,1,0)
+	frame.BackgroundColor3 = Color3.new(1,1,1)
+	frame.BackgroundTransparency = 1
+	frame.Parent = gui
+	TweenService:Create(frame, TweenInfo.new(0.05), {BackgroundTransparency=0}):Play()
+	task.wait(0.05)
+	TweenService:Create(frame, TweenInfo.new(0.3), {BackgroundTransparency=1}):Play()
+	task.delay(0.35,function() gui:Destroy() end)
+end
+
+-- Camera shake
+local function cameraShake(duration, magnitude)
+	local startTime = tick()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = tick() - startTime
+		if elapsed > duration then conn:Disconnect() return end
+		local offset = CFrame.new((math.random()-0.5)*2*magnitude,(math.random()-0.5)*2*magnitude,(math.random()-0.5)*2*magnitude)
+		camera.CFrame = camera.CFrame * offset
+	end)
+end
+
+-- Criar clone
+local function createClone()
+	if not character or not humanoid then return end
+	local root = getTorso(character)
+	if not root then return end
+
+	character.Archivable = true
+	local clone = character:Clone()
+	clone.Parent = Workspace
+	clone:SetPrimaryPartCFrame(root.CFrame * CFrame.new(0,1.5,0))
+
+	local h = clone:FindFirstChildOfClass("Humanoid")
+	if h then h:Destroy() end
+
+	for _,part in ipairs(clone:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			part.CanCollide = false
+		elseif part:IsA("Decal") then
+			part.Transparency = 0
+		end
+	end
+
+	table.insert(activeClones, clone)
+
+	coroutine.wrap(function()
+		task.wait(1)
+		for _,part in ipairs(clone:GetDescendants()) do
+			if part:IsA("BasePart") or part:IsA("Decal") then
+				TweenService:Create(part,TweenInfo.new(CLONE_FADE_TIME),{Transparency=1}):Play()
+			end
+		end
+		task.wait(CLONE_FADE_TIME)
+		if clone and clone.Parent then clone:Destroy() end
+	end)()
+end
+
+-- Loop de clones
+local function startCloneSpawning()
+	cloneSpawning = true
+	coroutine.wrap(function()
+		while cloneSpawning do
+			createClone()
+			task.wait(CLONE_INTERVAL)
+		end
+	end)()
+end
+
+local function stopCloneSpawning()
+	cloneSpawning = false
+end
+
+-- Ativar / Desativar
+local function activate()
+	if isActive or not humanoid then return end
+	isActive = true
+	humanoid.WalkSpeed = BOOSTED_SPEED
+	humanoid.JumpPower = BOOSTED_JUMP
+
+	-- Noclip
+	RunService:BindToRenderStep("Noclip",Enum.RenderPriority.Character.Value,function()
+		if character then
+			for _, part in ipairs(character:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+				end
+			end
+		end
+	end)
+
+	flashScreen()
+	cameraShake(0.25,0.2)
+	startCloneSpawning()
+end
+
+local function deactivate()
+	if not isActive then return end
+	isActive = false
+	stopCloneSpawning()
+	if humanoid then
+		humanoid.WalkSpeed = NORMAL_SPEED
+		humanoid.JumpPower = NORMAL_JUMP
+	end
+
+	-- Remover noclip
+	RunService:UnbindFromRenderStep("Noclip")
+end
+
+local function toggleSandevistan()
+	if isActive then deactivate() else activate() end
+end
+
+-- Bind character
+local function bindCharacter(char)
+	character = char
+	humanoid = char:WaitForChild("Humanoid")
+end
+
+player.CharacterAdded:Connect(bindCharacter)
+if player.Character then bindCharacter(player.Character) end
+
+-- === GUI MENOR ===
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 160, 0, 80) -- menor tamanho
+Main.Position = UDim2.new(0.4, 0, 0.4, 0)
+Main.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+Instance.new("UICorner", Main)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 25)
+Title.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Title.Text = "Clone"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.Parent = Main
+Instance.new("UICorner", Title)
+
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Size = UDim2.new(1, -20, 0, 30)
+ToggleButton.Position = UDim2.new(0, 10, 0, 40)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.Text = "Ativar"
+ToggleButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+ToggleButton.Font = Enum.Font.GothamBold
+ToggleButton.TextSize = 14
+ToggleButton.Parent = Main
+Instance.new("UICorner", ToggleButton)
+
+ToggleButton.MouseButton1Click:Connect(function()
+	toggleSandevistan()
+	ToggleButton.Text = isActive and "Desativar" or "Ativar"
+end)
